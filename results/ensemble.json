@@ -1,0 +1,34 @@
+{
+    "name": "soft_voting_ensemble",
+    "method": "Arithmetic mean of five models' softmax probabilities",
+    "models": [
+        "custom_cnn",
+        "resnet18",
+        "resnet50",
+        "mobilenet_v2",
+        "efficientnet_b0"
+    ],
+    "test_images": 4134,
+    "classes": [
+        "Parasitized",
+        "Uninfected"
+    ],
+    "positive_class": "Parasitized",
+    "metrics": {
+        "accuracy": 0.9782293178519593,
+        "precision": 0.981021897810219,
+        "recall": 0.9753265602322206,
+        "f1": 0.9781659388646288,
+        "roc_auc": 0.996708944130693
+    },
+    "confusion_matrix": [
+        [
+            2016,
+            51
+        ],
+        [
+            39,
+            2028
+        ]
+    ]
+}

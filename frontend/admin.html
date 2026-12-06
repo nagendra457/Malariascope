@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MalariaScope | Admin Dashboard</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f4f7fb;
+      color: #172033;
+    }
+
+    header {
+      background: #14243b;
+      color: white;
+      padding: 20px 5%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 23px;
+    }
+
+    header p {
+      margin: 7px 0 0;
+      color: #c7d2e2;
+      font-size: 14px;
+    }
+
+    button {
+      border: 0;
+      padding: 10px 15px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .logout {
+      background: #ef4444;
+      color: white;
+    }
+
+    main {
+      max-width: 1150px;
+      margin: 30px auto;
+      padding: 0 20px;
+    }
+
+    .welcome {
+      margin-bottom: 25px;
+    }
+
+    .welcome h2 {
+      margin-bottom: 8px;
+    }
+
+    .muted {
+      color: #64748b;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 28px;
+    }
+
+    .card {
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 3px 12px #1720330a;
+    }
+
+    .stat-label {
+      color: #64748b;
+      font-size: 14px;
+    }
+
+    .stat-number {
+      font-size: 30px;
+      font-weight: 700;
+      margin-top: 12px;
+    }
+
+    .users-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .users-heading h2 {
+      margin: 0;
+    }
+
+    .refresh {
+      background: #e2e8f0;
+      color: #172033;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 650px;
+    }
+
+    th, td {
+      padding: 15px;
+      text-align: left;
+      border-bottom: 1px solid #edf0f5;
+      font-size: 14px;
+    }
+
+    th {
+      background: #f8fafc;
+      color: #475569;
+    }
+
+    .role {
+      display: inline-block;
+      padding: 5px 9px;
+      border-radius: 20px;
+      background: #e0e7ff;
+      color: #3730a3;
+      font-size: 12px;
+    }
+
+    .role.admin {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .message {
+      padding: 15px;
+      border-radius: 9px;
+      background: #fff7ed;
+      color: #9a3412;
+      margin-bottom: 20px;
+      overflow-wrap: anywhere;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    footer {
+      text-align: center;
+      padding: 25px;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    @media (max-width: 650px) {
+      .stats {
+        grid-template-columns: 1fr;
+      }
+
+      header h1 {
+        font-size: 20px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div>
+      <h1>MalariaScope Admin</h1>
+      <p>Administrator dashboard and user management</p>
+    </div>
+
+    <button class="logout" id="logoutBtn" type="button">
+      Log out
+    </button>
+  </header>
+
+  <main>
+    <div id="message" class="message hidden" role="alert"></div>
+
+    <section class="welcome">
+      <h2>Welcome, <span id="adminName">Administrator</span></h2>
+      <p class="muted">
+        Monitor registered accounts and their access roles.
+      </p>
+    </section>
+
+    <section class="stats">
+      <div class="card">
+        <div class="stat-label">Total registered users</div>
+        <div class="stat-number" id="totalUsers">—</div>
+      </div>
+
+      <div class="card">
+        <div class="stat-label">Active users</div>
+        <div class="stat-number" id="activeUsers">—</div>
+      </div>
+
+      <div class="card">
+        <div class="stat-label">Administrators</div>
+        <div class="stat-number" id="adminUsers">—</div>
+      </div>
+    </section>
+
+    <section>
+      <div class="users-heading">
+        <h2>Registered users</h2>
+        <button class="refresh" id="refreshBtn" type="button">
+          Refresh users
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Active</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+
+          <tbody id="usersBody">
+            <tr>
+              <td colspan="6">Loading users...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    MalariaScope · Research and educational project
+  </footer>
+
+  <script>
+    const tokenKey = "malariaScopeToken";
+    const userKey = "malariaScopeUser";
+
+    const message = document.getElementById("message");
+    const usersBody = document.getElementById("usersBody");
+
+    function showMessage(text) {
+      message.textContent = text;
+      message.classList.remove("hidden");
+    }
+
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    async function request(url) {
+      const token = sessionStorage.getItem(tokenKey);
+
+      if (!token) {
+        throw new Error(
+          "No login token found in this tab. Log in to MalariaScope first."
+        );
+      }
+
+      const response = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      if (response.status === 401) {
+        throw new Error(
+          "Authentication failed. Please log out and log in again."
+        );
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          "Access denied. An administrator account is required."
+        );
+      }
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Request failed.");
+      }
+
+      return data;
+    }
+
+    async function loadUsers() {
+      message.classList.add("hidden");
+
+      usersBody.innerHTML =
+        '<tr><td colspan="6">Loading users...</td></tr>';
+
+      try {
+        const data = await request("/api/admin/users");
+
+        const users = Array.isArray(data)
+          ? data
+          : data.users;
+
+        if (!Array.isArray(users)) {
+          throw new Error(
+            "Unexpected response from the admin users API."
+          );
+        }
+
+        document.getElementById("totalUsers").textContent =
+          users.length;
+
+        document.getElementById("activeUsers").textContent =
+          users.filter(user =>
+            user.is_active === true ||
+            user.is_active === 1 ||
+            user.is_active === "1"
+          ).length;
+
+        document.getElementById("adminUsers").textContent =
+          users.filter(user => user.role === "admin").length;
+
+        if (users.length === 0) {
+          usersBody.innerHTML =
+            '<tr><td colspan="6">No registered users found.</td></tr>';
+          return;
+        }
+
+        usersBody.innerHTML = users.map(user => {
+          const active =
+            user.is_active === true ||
+            user.is_active === 1 ||
+            user.is_active === "1";
+
+          const role = String(user.role || "user");
+
+          return `
+            <tr>
+              <td>${escapeHTML(user.id)}</td>
+              <td>${escapeHTML(user.name)}</td>
+              <td>${escapeHTML(user.email)}</td>
+              <td>
+                <span class="role ${role === "admin" ? "admin" : ""}">
+                  ${escapeHTML(role)}
+                </span>
+              </td>
+              <td>${active ? "Yes" : "No"}</td>
+              <td>${escapeHTML(user.created_at || "—")}</td>
+            </tr>
+          `;
+        }).join("");
+
+      } catch (error) {
+        usersBody.innerHTML =
+          '<tr><td colspan="6">Unable to load users.</td></tr>';
+
+        showMessage(error.message);
+        console.error("Loading users failed:", error);
+      }
+    }
+
+    // Updated initialization: report errors instead of redirecting.
+    async function initialize() {
+      const token = sessionStorage.getItem(tokenKey);
+
+      if (!token) {
+        showMessage(
+          "No login token found in this tab. Return to MalariaScope, log in, and open Admin Dashboard in the same tab."
+        );
+
+        usersBody.innerHTML =
+          '<tr><td colspan="6">Login required.</td></tr>';
+
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/auth/me", {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          showMessage(
+            `Authentication failed (${response.status}). ` +
+            (data.detail || "Please log in again.")
+          );
+
+          usersBody.innerHTML =
+            '<tr><td colspan="6">Authentication failed.</td></tr>';
+
+          return;
+        }
+
+        const user = data.user || data;
+
+        if (user.role !== "admin") {
+          showMessage(
+            `Admin access required. Current role: ${user.role || "unknown"}.`
+          );
+
+          usersBody.innerHTML =
+            '<tr><td colspan="6">Administrator access required.</td></tr>';
+
+          return;
+        }
+
+        document.getElementById("adminName").textContent =
+          user.name || "Administrator";
+
+        await loadUsers();
+
+      } catch (error) {
+        console.error("Admin initialization failed:", error);
+
+        showMessage(
+          "Could not initialize the dashboard. Check the browser console."
+        );
+
+        usersBody.innerHTML =
+          '<tr><td colspan="6">Dashboard initialization failed.</td></tr>';
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener(
+      "click",
+      loadUsers
+    );
+
+    document.getElementById("logoutBtn").addEventListener(
+      "click",
+      () => {
+        sessionStorage.removeItem(tokenKey);
+        sessionStorage.removeItem(userKey);
+
+        window.location.replace("/static/login.html");
+      }
+    );
+
+    initialize();
+  </script>
+</body>
+</html>

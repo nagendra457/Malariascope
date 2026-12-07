@@ -2,6 +2,7 @@
 import json
 import logging
 import tempfile
+import os
 from pathlib import Path
 
 import cv2
@@ -67,17 +68,28 @@ app.mount(
 
 
 # --------------------------------------------------
-# Hugging Face client
+# Hugging Face client with authentication
 # --------------------------------------------------
 
 def get_hf_client():
     global _hf_client
 
     if _hf_client is None:
-        logger.info("Connecting to Hugging Face Space: %s", HF_SPACE)
+        hf_token = os.getenv("HF_TOKEN")
+
+        if not hf_token:
+            raise RuntimeError(
+                "HF_TOKEN environment variable is not configured."
+            )
+
+        logger.info(
+            "Connecting to Hugging Face Space: %s",
+            HF_SPACE
+        )
 
         _hf_client = Client(
             HF_SPACE,
+            token=hf_token,
             verbose=False,
             httpx_kwargs={"timeout": 600}
         )
@@ -242,7 +254,9 @@ async def predict(
                 }
             }
 
-        logger.info("Hugging Face classification completed successfully.")
+        logger.info(
+            "Hugging Face classification completed successfully."
+        )
 
         return output
 

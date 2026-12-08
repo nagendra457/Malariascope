@@ -1,6 +1,10 @@
+
 import os
 import hashlib
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,15 +25,19 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 password_hash = PasswordHash.recommended()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
-# JWT configuration
+
+# ============================================================
+# JWT CONFIGURATION
+# ============================================================
+
 JWT_SECRET = os.getenv("JWT_SECRET")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 
-# Password reset configuration
-PASSWORD_RESET_DEV_MODE = (
-    os.getenv("PASSWORD_RESET_DEV_MODE", "false").lower() == "true"
-)
+
+# ============================================================
+# PASSWORD RESET CONFIGURATION
+# ============================================================
 
 PASSWORD_RESET_EXPIRE_MINUTES = int(
     os.getenv("PASSWORD_RESET_EXPIRE_MINUTES", "15")
@@ -39,6 +47,71 @@ FRONTEND_BASE_URL = os.getenv(
     "FRONTEND_BASE_URL",
     "http://127.0.0.1:8000",
 ).rstrip("/")
+
+
+# ============================================================
+# BREVO SMTP CONFIGURATION
+# ============================================================
+
+BREVO_SMTP_HOST = os.getenv("BREVO_SMTP_HOST")
+BREVO_SMTP_PORT = int(os.getenv("BREVO_SMTP_PORT", "587"))
+BREVO_SMTP_LOGIN = os.getenv("BREVO_SMTP_LOGIN")
+BREVO_SMTP_KEY = os.getenv("BREVO_SMTP_KEY")
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL")
+BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "MalariaScope")
+
+
+def send_password_reset_email(
+    recipient_email: str,
+    reset_link: str,
+):
+    """Send a password-reset link using Brevo SMTP."""
+
+    message = EmailMessage()
+
+    message["Subject"] = "Reset your MalariaScope password"
+    message["From"] = (
+        f"{BREVO_SENDER_NAME} <{BREVO_SENDER_EMAIL}>"
+    )
+    message["To"] = recipient_email
+
+    message.set_content(
+        f"""Hello,
+
+We received a request to reset your MalariaScope password.
+
+Use the following link to reset your password:
+
+{reset_link}
+
+This link expires in {PASSWORD_RESET_EXPIRE_MINUTES} minutes.
+
+If you did not request this, please ignore this email.
+
+Regards,
+MalariaScope Team
+"""
+    )
+
+    with smtplib.SMTP(
+        BREVO_SMTP_HOST,
+        BREVO_SMTP_PORT,
+        timeout=20,
+    ) as server:
+        server.ehlo()
+
+        server.starttls(
+            context=ssl.create_default_context()
+        )
+
+        server.ehlo()
+
+        server.login(
+            BREVO_SMTP_LOGIN,
+            BREVO_SMTP_KEY,
+        )
+
+        server.send_message(message)
 
 
 # ============================================================
@@ -66,7 +139,9 @@ class ResetPasswordRequest(BaseModel):
 
 def create_access_token(user_id: int, role: str) -> str:
     if not JWT_SECRET:
-        raise RuntimeError("JWT_SECRET is missing from the .env file")
+        raise RuntimeError(
+            "JWT_SECRET is missing from the .env file"
+        )
 
     now = datetime.now(timezone.utc)
 
@@ -144,7 +219,11 @@ def register(data: RegisterRequest):
         if connection:
             connection.rollback()
 
-        print("Registration error:", type(error).__name__, str(error))
+        print(
+            "Registration error:",
+            type(error).__name__,
+            str(error),
+        )
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -193,7 +272,10 @@ def login(form_data: OAuth2PasswordRequestForm = Depends()):
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        token = create_access_token(user["id"], user["role"])
+        token = create_access_token(
+            user["id"],
+            user["role"],
+        )
 
         return {
             "access_token": token,
@@ -210,7 +292,11 @@ def login(form_data: OAuth2PasswordRequestForm = Depends()):
         raise
 
     except Exception as error:
-        print("Login error:", type(error).__name__, str(error))
+        print(
+            "Login error:",
+            type(error).__name__,
+            str(error),
+        )
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -242,7 +328,12 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
 
         user_id = int(payload["sub"])
 
-    except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
+    except (
+        jwt.InvalidTokenError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -299,13 +390,22 @@ def require_admin(current_user: dict = Depends(get_current_user)):
 
 
 # ============================================================
-# FORGOT PASSWORD - DEVELOPMENT MODE
+# FORGOT PASSWORD - EMAIL RESET LINK
 # ============================================================
 
 @router.post("/forgot-password")
 def forgot_password(data: ForgotPasswordRequest):
-    # Never expose reset tokens outside explicitly enabled local development.
-    if not PASSWORD_RESET_DEV_MODE:
+
+    # Check SMTP configuration before processing the request.
+    required_settings = [
+        BREVO_SMTP_HOST,
+        BREVO_SMTP_LOGIN,
+        BREVO_SMTP_KEY,
+        BREVO_SENDER_EMAIL,
+        BREVO_SENDER_NAME,
+    ]
+
+    if not all(required_settings):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Password reset email service is not configured",
@@ -324,7 +424,6 @@ def forgot_password(data: ForgotPasswordRequest):
 
             user = cursor.fetchone()
 
-            # Keep the same general response for existing and unknown emails.
             response = {
                 "message": (
                     "If the account exists, a password reset "
@@ -333,7 +432,8 @@ def forgot_password(data: ForgotPasswordRequest):
             }
 
             if user:
-                # Remove previous outstanding reset tokens for this user.
+
+                # Delete previous outstanding reset tokens.
                 cursor.execute(
                     """
                     DELETE FROM password_reset_tokens
@@ -342,18 +442,19 @@ def forgot_password(data: ForgotPasswordRequest):
                     (user["id"],),
                 )
 
-                # Generate a cryptographically secure random token.
+                # Generate a secure random token.
                 reset_token = secrets.token_urlsafe(32)
 
-                # Store only its SHA-256 hash in MySQL.
+                # Store only the SHA-256 hash in MySQL.
                 token_hash = hashlib.sha256(
                     reset_token.encode("utf-8")
                 ).hexdigest()
 
-                # MySQL DATETIME is stored as a timezone-naive UTC value.
                 expires_at = (
                     datetime.now(timezone.utc)
-                    + timedelta(minutes=PASSWORD_RESET_EXPIRE_MINUTES)
+                    + timedelta(
+                        minutes=PASSWORD_RESET_EXPIRE_MINUTES
+                    )
                 ).replace(tzinfo=None)
 
                 cursor.execute(
@@ -369,11 +470,18 @@ def forgot_password(data: ForgotPasswordRequest):
                     ),
                 )
 
-                # LOCAL DEVELOPMENT ONLY.
-                # Do not expose this token in a public deployment.
-                response["development_reset_link"] = (
-                    f"{FRONTEND_BASE_URL}/static/forgot-password.html"
+                # Create the frontend reset URL.
+                reset_link = (
+                    f"{FRONTEND_BASE_URL}"
+                    f"/static/forgot-password.html"
                     f"?token={reset_token}"
+                )
+
+                # Send the email before committing the token.
+                # If sending fails, the database transaction is rolled back.
+                send_password_reset_email(
+                    str(data.email),
+                    reset_link,
                 )
 
         connection.commit()
@@ -384,7 +492,10 @@ def forgot_password(data: ForgotPasswordRequest):
         if connection:
             connection.rollback()
 
-        print("Forgot password error:", type(error).__name__)
+        print(
+            "Forgot password error:",
+            type(error).__name__,
+        )
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -437,8 +548,10 @@ def reset_password(data: ResetPasswordRequest):
                     detail="Reset link is invalid, expired, or already used",
                 )
 
-            # Hash the new password using the existing password-hashing scheme.
-            hashed_password = password_hash.hash(data.new_password)
+            # Hash the new password using the existing scheme.
+            hashed_password = password_hash.hash(
+                data.new_password
+            )
 
             cursor.execute(
                 """
@@ -495,7 +608,10 @@ def reset_password(data: ResetPasswordRequest):
         if connection:
             connection.rollback()
 
-        print("Reset password error:", type(error).__name__)
+        print(
+            "Reset password error:",
+            type(error).__name__,
+        )
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

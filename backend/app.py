@@ -1,4 +1,4 @@
-﻿
+
 import json
 import logging
 import tempfile
@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -54,6 +55,19 @@ _hf_client = None
 # --------------------------------------------------
 
 app = FastAPI(title="Malaria Parasite Classifier")
+
+# Allow the packaged Capacitor mobile application to access the API
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://localhost",
+        "http://localhost",
+        "capacitor://localhost",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Preserve authentication and admin functionality
 app.include_router(auth_router)

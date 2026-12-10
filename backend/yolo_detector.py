@@ -1,6 +1,4 @@
-
-from pathlib import Path
-from ultralytics import YOLO
+﻿from pathlib import Path
 
 # YOLO model path
 MODEL_PATH = (
@@ -8,9 +6,6 @@ MODEL_PATH = (
     / "models"
     / "yolo_best.pt"
 )
-
-# Load trained YOLO model
-model = YOLO(str(MODEL_PATH))
 
 CLASS_NAMES = {
     0: "difficult",
@@ -22,9 +17,30 @@ CLASS_NAMES = {
     6: "trophozoite",
 }
 
+# Load the model only when detection is requested
+model = None
+
+
+def get_model():
+    global model
+
+    if model is None:
+        if not MODEL_PATH.exists():
+            raise FileNotFoundError(
+                f"YOLO model not found: {MODEL_PATH}"
+            )
+
+        from ultralytics import YOLO
+
+        model = YOLO(str(MODEL_PATH))
+
+    return model
+
 
 def detect(image_path: str):
-    results = model.predict(
+    current_model = get_model()
+
+    results = current_model.predict(
         source=image_path,
         conf=0.25,
         verbose=False

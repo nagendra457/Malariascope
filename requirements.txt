@@ -15,3 +15,4 @@ pwdlib[argon2]>=0.3
 email-validator>=2.0
 
 gradio_client
+qrcode[pil]>=8.2

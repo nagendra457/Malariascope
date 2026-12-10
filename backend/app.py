@@ -18,6 +18,7 @@ from gradio_client import Client, handle_file
 from backend.yolo_detector import detect
 from backend.auth import router as auth_router
 from backend.admin import router as admin_router
+from backend.report_verification import router as report_verification_router
 
 
 # --------------------------------------------------
@@ -72,6 +73,8 @@ app.add_middleware(
 # Preserve authentication and admin functionality
 app.include_router(auth_router)
 app.include_router(admin_router)
+
+app.include_router(report_verification_router)
 
 # Frontend static files
 app.mount(

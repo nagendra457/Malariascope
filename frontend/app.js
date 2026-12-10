@@ -1159,7 +1159,7 @@ function renderYoloResult(data) {
     detections
       .map((item, index) =>
 
-        `<div class="yolo-item">
+        `<div class="yolo-item" data-yolo-index="${index}" role="button" tabindex="0" title="View this detected cell">
 
           <span class="yolo-class">
             ${index + 1}.
@@ -1241,6 +1241,29 @@ function renderYoloResult(data) {
 
       </div>
 
+      <section class="yolo-crop-panel" aria-label="Individual cell crop viewer">
+        <div class="yolo-crop-heading">
+          <div>
+            <h3>Individual Cell Viewer</h3>
+            <p class="note">Select a bounding box or detection to inspect its crop.</p>
+          </div>
+          <span id="yoloCropCounter" class="yolo-count">Cell 1 of ${detections.length}</span>
+        </div>
+
+        <div class="yolo-crop-image-wrap">
+          <canvas id="yoloCropCanvas"></canvas>
+        </div>
+
+        <div class="yolo-crop-details">
+          <span id="yoloCropClass">Select a detected cell</span>
+          <span id="yoloCropConfidence"></span>
+        </div>
+
+        <div class="yolo-crop-actions">
+          <button type="button" class="btn secondary" id="yoloCropPrev">Previous</button>
+          <button type="button" class="btn" id="yoloCropNext">Next</button>
+        </div>
+      </section>
 
       <p class="note">
         Bounding boxes show objects located by YOLO11n.
@@ -1391,15 +1414,131 @@ function renderYoloResult(data) {
   }
 
 
-  if (image.complete) {
+  const cropCanvas = $("#yoloCropCanvas");
+  const cropCtx = cropCanvas?.getContext("2d");
+  const cropClass = $("#yoloCropClass");
+  const cropConfidence = $("#yoloCropConfidence");
+  const cropCounter = $("#yoloCropCounter");
+  const prevButton = $("#yoloCropPrev");
+  const nextButton = $("#yoloCropNext");
+  const detectionRows = [...yoloOut.querySelectorAll("[data-yolo-index]")];
 
+  let selectedIndex = 0;
+
+  function selectYoloDetection(index) {
+    if (!image.naturalWidth || !image.naturalHeight || !cropCanvas || !cropCtx)
+      return;
+
+    selectedIndex = (index + detections.length) % detections.length;
+
+    const item = detections[selectedIndex];
+    if (!Array.isArray(item.box) || item.box.length !== 4) return;
+
+    let [x1, y1, x2, y2] = item.box.map(Number);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return;
+
+    x1 = Math.max(0, Math.min(image.naturalWidth, x1));
+    y1 = Math.max(0, Math.min(image.naturalHeight, y1));
+    x2 = Math.max(0, Math.min(image.naturalWidth, x2));
+    y2 = Math.max(0, Math.min(image.naturalHeight, y2));
+
+    const boxWidth = x2 - x1;
+    const boxHeight = y2 - y1;
+    if (boxWidth <= 0 || boxHeight <= 0) return;
+
+    // Add a small margin around the detected cell.
+    const padX = boxWidth * 0.10;
+    const padY = boxHeight * 0.10;
+
+    const sx = Math.max(0, x1 - padX);
+    const sy = Math.max(0, y1 - padY);
+    const ex = Math.min(image.naturalWidth, x2 + padX);
+    const ey = Math.min(image.naturalHeight, y2 + padY);
+
+    const sourceWidth = ex - sx;
+    const sourceHeight = ey - sy;
+
+    // Keep the preview canvas at a manageable resolution.
+    const scale = Math.min(700 / sourceWidth, 700 / sourceHeight, 1);
+    cropCanvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    cropCanvas.height = Math.max(1, Math.round(sourceHeight * scale));
+
+    cropCtx.clearRect(0, 0, cropCanvas.width, cropCanvas.height);
+    cropCtx.drawImage(
+      image,
+      sx, sy, sourceWidth, sourceHeight,
+      0, 0, cropCanvas.width, cropCanvas.height
+    );
+
+    cropClass.textContent = item.class_name || "Unknown cell";
+    cropConfidence.textContent =
+      `${(Number(item.confidence || 0) * 100).toFixed(1)}% confidence`;
+
+    cropCounter.textContent =
+      `Cell ${selectedIndex + 1} of ${detections.length}`;
+
+    detectionRows.forEach((row, rowIndex) => {
+      row.classList.toggle("selected", rowIndex === selectedIndex);
+      row.setAttribute("aria-pressed", String(rowIndex === selectedIndex));
+    });
+
+    // Redraw boxes and highlight the selected detection in cyan.
     drawBoxes();
+    const ctx = canvas.getContext("2d");
+    const [bx1, by1, bx2, by2] = item.box.map(Number);
+    ctx.strokeStyle = "#00d9ff";
+    ctx.lineWidth = Math.max(3, canvas.width / 250);
+    ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+  }
 
+  detectionRows.forEach(row => {
+    const choose = () => selectYoloDetection(Number(row.dataset.yoloIndex));
+
+    row.addEventListener("click", choose);
+    row.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        choose();
+      }
+    });
+  });
+
+  // Convert the displayed click position into original-image coordinates.
+  canvas.addEventListener("click", event => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const x = (event.clientX - rect.left) * canvas.width / rect.width;
+    const y = (event.clientY - rect.top) * canvas.height / rect.height;
+
+    for (let i = detections.length - 1; i >= 0; i--) {
+      const box = detections[i].box;
+      if (!Array.isArray(box) || box.length !== 4) continue;
+
+      const [x1, y1, x2, y2] = box.map(Number);
+      if (x >= x1 && x <= x2 && y >= y1 && y <= y2) {
+        selectYoloDetection(i);
+        break;
+      }
+    }
+  });
+
+  prevButton?.addEventListener("click", () => {
+    selectYoloDetection(selectedIndex - 1);
+  });
+
+  nextButton?.addEventListener("click", () => {
+    selectYoloDetection(selectedIndex + 1);
+  });
+
+  if (image.complete && image.naturalWidth) {
+    drawBoxes();
+    selectYoloDetection(0);
   } else {
-
-    image.onload =
-      drawBoxes;
-
+    image.onload = () => {
+      drawBoxes();
+      selectYoloDetection(0);
+    };
   }
 
 }
@@ -2072,12 +2211,141 @@ function hist() {
   const printButton =
     $("#prt");
 
-  if (printButton) {
+  
+if (printButton) {
 
-    printButton.onclick =
-      () => window.print();
+  printButton.onclick = async () => {
 
-  }
+    const currentRun = runs[cur];
+
+    if (!currentRun) {
+      window.print();
+      return;
+    }
+
+    try {
+
+      // Reuse an existing QR registration if available.
+      if (!currentRun.verification) {
+
+        const d = currentRun.d || {};
+        const ensemble = d.ensemble || {};
+
+        if (
+          !ensemble.label ||
+          !Number.isFinite(Number(ensemble.confidence))
+        ) {
+          throw new Error("Invalid report data.");
+        }
+
+        const payload = {
+          label: ensemble.label,
+          confidence: Number(ensemble.confidence),
+
+          predictions: (
+            Array.isArray(d.predictions)
+              ? d.predictions
+              : []
+          ).map(p => ({
+            model: String(p.model || "Unknown"),
+            label: String(p.label || "Unknown"),
+            confidence:
+              p.confidence == null
+                ? null
+                : Number(p.confidence)
+          }))
+        };
+
+        currentRun.verification = await api(
+          "/api/reports/verification",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+          }
+        );
+      }
+
+      const verification = currentRun.verification;
+
+      let section = document.getElementById(
+        "reportVerification"
+      );
+
+      if (!section) {
+
+        section = document.createElement("div");
+        section.id = "reportVerification";
+
+        section.style.cssText =
+          "margin:24px auto;padding:20px;" +
+          "text-align:center;border:1px solid #ccc;" +
+          "border-radius:12px;";
+
+        const heading = document.createElement("h3");
+        heading.textContent = "Report Verification";
+
+        const image = document.createElement("img");
+        image.src = verification.qr_code;
+        image.alt = "Report verification QR code";
+        image.width = 160;
+        image.height = 160;
+
+        const link = document.createElement("a");
+        link.href = verification.verification_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Verify this report";
+
+        const disclaimer = document.createElement("p");
+        disclaimer.textContent =
+          "Research and educational use only. " +
+          "Not a clinically validated diagnosis.";
+
+        section.append(
+          heading,
+          image,
+          document.createElement("br"),
+          link,
+          disclaimer
+        );
+
+        const out = $("#out");
+
+        if (out) {
+          out.appendChild(section);
+        }
+
+        if (!image.complete) {
+          await new Promise(resolve => {
+            image.onload = resolve;
+            image.onerror = resolve;
+          });
+        }
+      }
+
+      window.print();
+
+    } catch (error) {
+
+      console.error(
+        "QR verification registration failed:",
+        error
+      );
+
+      alert(
+        "QR verification could not be generated. " +
+        "The report will still be printed normally."
+      );
+
+      window.print();
+    }
+  };
+
+}
+
 
 
   const csvButton =
@@ -2458,10 +2726,14 @@ async function loadCompare() {
    RENDER COMPARISON
 ========================================================= */
 
+
+/* =========================================================
+   RENDER COMPARISON
+========================================================= */
+
 function renderCompare() {
 
-  const box =
-    $("#cmpBody");
+  const box = $("#cmpBody");
 
   if (!box)
     return;
@@ -2486,6 +2758,17 @@ function renderCompare() {
           Number(b.metrics?.f1 || 0) -
           Number(a.metrics?.f1 || 0)
       );
+
+
+  // Only models with valid 2 × 2 confusion matrices.
+  const cmModels =
+    models.filter(model =>
+      Array.isArray(model.confusion_matrix) &&
+      model.confusion_matrix.length === 2 &&
+      model.confusion_matrix.every(row =>
+        Array.isArray(row) && row.length === 2
+      )
+    );
 
 
   box.innerHTML =
@@ -2562,6 +2845,45 @@ function renderCompare() {
     </div>
 
 
+    <!-- CONFUSION MATRIX -->
+
+    <div class="card" id="confusionCard">
+
+      <div class="row">
+
+        <div>
+
+          <h3>
+            Confusion Matrix
+          </h3>
+
+          <p class="muted">
+            Actual vs predicted classification results
+          </p>
+
+        </div>
+
+        <select id="cmModel">
+
+          ${
+            cmModels.map(model => `
+
+              <option value="${esc(model.name)}">
+                ${esc(N[model.name] || model.name)}
+              </option>
+
+            `).join("")
+          }
+
+        </select>
+
+      </div>
+
+      <div id="cmContent"></div>
+
+    </div>
+
+
     <div class="charts">
 
       <div class="card">
@@ -2605,13 +2927,229 @@ function renderCompare() {
     </div>`;
 
 
+  // =========================================
+  // CONFUSION MATRIX DISPLAY
+  // =========================================
+
+  const cmSelect = $("#cmModel");
+  const cmContent = $("#cmContent");
+
+
+  function drawConfusionMatrix() {
+
+    if (!cmContent)
+      return;
+
+
+    if (!cmModels.length) {
+
+      cmContent.innerHTML =
+        '<div class="empty">' +
+        'No confusion matrix data available.' +
+        '</div>';
+
+      return;
+    }
+
+
+    const selectedModel =
+      cmModels.find(model =>
+        model.name === cmSelect?.value
+      ) || cmModels[0];
+
+
+    const matrix =
+      selectedModel.confusion_matrix;
+
+
+    if (
+      !Array.isArray(matrix) ||
+      matrix.length !== 2 ||
+      !matrix.every(row =>
+        Array.isArray(row) &&
+        row.length === 2 &&
+        row.every(value =>
+          Number.isFinite(Number(value))
+        )
+      )
+    ) {
+
+      cmContent.innerHTML =
+        '<div class="empty err">' +
+        'Invalid confusion matrix data.' +
+        '</div>';
+
+      return;
+    }
+
+
+    const values = [
+      Number(matrix[0][0]),
+      Number(matrix[0][1]),
+      Number(matrix[1][0]),
+      Number(matrix[1][1])
+    ];
+
+
+    const total =
+      values.reduce(
+        (sum, value) => sum + value,
+        0
+      );
+
+
+    const correct =
+      values[0] + values[3];
+
+
+    const incorrect =
+      values[1] + values[2];
+
+
+    const accuracy =
+      total > 0
+        ? (correct / total * 100).toFixed(2)
+        : "0.00";
+
+
+    cmContent.innerHTML = `
+
+      <div class="cm-summary">
+
+        <div>
+          <span>Total samples</span>
+          <b>${total}</b>
+        </div>
+
+        <div>
+          <span>Correct predictions</span>
+          <b>${correct}</b>
+        </div>
+
+        <div>
+          <span>Incorrect predictions</span>
+          <b>${incorrect}</b>
+        </div>
+
+        <div>
+          <span>Matrix accuracy</span>
+          <b>${accuracy}%</b>
+        </div>
+
+      </div>
+
+
+      <div class="wrap">
+
+        <table class="cm-table">
+
+          <thead>
+
+            <tr>
+
+              <th>
+                Actual / Predicted
+              </th>
+
+              <th>
+                Parasitized
+              </th>
+
+              <th>
+                Uninfected
+              </th>
+
+            </tr>
+
+          </thead>
+
+
+          <tbody>
+
+            <tr>
+
+              <th>
+                Parasitized
+              </th>
+
+              <td class="cm-correct">
+                <b>${values[0]}</b>
+              </td>
+
+              <td class="cm-error">
+                <b>${values[1]}</b>
+              </td>
+
+            </tr>
+
+
+            <tr>
+
+              <th>
+                Uninfected
+              </th>
+
+              <td class="cm-error">
+                <b>${values[2]}</b>
+              </td>
+
+              <td class="cm-correct">
+                <b>${values[3]}</b>
+              </td>
+
+            </tr>
+
+          </tbody>
+
+        </table>
+
+      </div>
+
+
+      <p class="note">
+
+        Model:
+        <b>${esc(
+          N[selectedModel.name] ||
+          selectedModel.name
+        )}</b>.
+
+        Rows represent actual classes.
+        Columns represent predicted classes.
+        Correct predictions are highlighted in green;
+        incorrect predictions are highlighted in red.
+
+      </p>
+
+    `;
+
+  }
+
+
+  if (cmSelect) {
+
+    cmSelect.addEventListener(
+      "change",
+      drawConfusionMatrix
+    );
+
+  }
+
+
+  drawConfusionMatrix();
+
+
+  // =========================================
+  // EXISTING COMPARISON FEATURES
+  // =========================================
+
   table();
 
   drawCharts();
 
 
-  const csv =
-    $("#ccsv");
+  const csv = $("#ccsv");
+
 
   if (csv) {
 
@@ -2651,7 +3189,6 @@ function renderCompare() {
   }
 
 }
-
 
 /* =========================================================
    COMPARISON TABLE
